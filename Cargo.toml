@@ -1,0 +1,56 @@
+[package]
+name = "partslide"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Move free space between partitions on the same disk. Small, verified, crash-safe."
+license = "MIT"
+readme = "README.md"
+default-run = "partslide"
+publish = false
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe"]
+# Lets the window drive and film itself for the demo video. Never part of a release.
+record = ["gui"]
+
+[dependencies]
+crc32fast = "1.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38", optional = true, default-features = false, features = ["default_fonts", "glow"] }
+windows = { version = "0.101", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com",
+  "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Power", "Win32_System_SystemInformation",
+  "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-manifest = "1.5"
+
+[dev-dependencies]
+proptest = "1.12"
+
+[[bin]]
+name = "partslide"
+path = "src/bin/gui.rs"
+required-features = ["gui"]
+
+[[bin]]
+name = "partslide-cli"
+path = "src/bin/cli.rs"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+overflow-checks = true

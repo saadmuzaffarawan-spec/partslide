@@ -1,0 +1,5 @@
+target/
+*.vhd
+*.vhdx
+*.img
+.env

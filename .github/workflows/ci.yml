@@ -1,0 +1,92 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Format, lint, unit tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets --features record -- -D warnings
+      - run: cargo test --locked
+
+  portable-core:
+    name: Core tests on Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked --lib --no-default-features
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [gpt, ntfs, journal]
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install cargo-fuzz --locked
+      - run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=60 -max_len=20000
+
+  build:
+    name: Release build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: build-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo build --locked --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: partslide-windows-x64
+          path: |
+            target/release/partslide.exe
+            target/release/partslide-cli.exe
+
+  # Real partitions, real NTFS, real chkdsk, on virtual disks. The runner is thrown away afterwards.
+  end-to-end:
+    name: VHD ${{ matrix.test }}
+    needs: build
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [neighbour, between, left, gap, 4k, kill, undo, refuse]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: partslide-windows-x64
+          path: bin
+      - shell: powershell
+        run: ./tests/e2e.ps1 -Exe bin/partslide-cli.exe -Work "$env:RUNNER_TEMP\vhd" -Only ${{ matrix.test }}
