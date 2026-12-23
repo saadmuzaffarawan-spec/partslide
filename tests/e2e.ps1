@@ -210,7 +210,7 @@ $tests = [ordered]@{
         $open = [IO.File]::Open("$($e.Parts[1].Letter):\data\big.bin", 'Open', 'Read', 'ReadWrite')
         try { $r = Invoke-Tool (Get-Args $e apply gap1 $e.Parts[0].Letter 150M) } finally { $open.Dispose() }
         if ($r.Code -eq 0 -or $r.Text -notmatch 'in use') { throw "a volume in use was not refused: $($r.Text)" }
-        Assert-Ok (Invoke-Tool @('undo'))
+        if ((Invoke-Tool @('undo')).Text -notmatch 'nothing to undo') { throw 'a refused job left something behind' }
         Assert-Disk $e 0, 0
     }
 }

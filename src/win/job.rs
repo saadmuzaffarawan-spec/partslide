@@ -108,6 +108,16 @@ impl Runner {
                 checked.push(id);
             }
         }
+        // Better to hear now than halfway that a drive is in use. The lock is released again at once.
+        for step in &plan.steps {
+            if let Step::Move { id, .. } = step
+                && let Some(entry) = table.get(*id)
+            {
+                let what = format!("{} is in use, close every program that has files open on it", disk.name_of(*id));
+                context(&what, raw.claim(entry))?;
+                raw.release();
+            }
+        }
         if let Some(Step::Shrink { id, len }) = plan.steps.first() {
             let min =
                 context("cannot ask Windows how far the partition can shrink", tools::min_size(disk.number, *id))?;

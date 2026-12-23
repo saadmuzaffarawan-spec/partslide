@@ -170,6 +170,11 @@ impl RawDisk {
         Ok((table, numbers))
     }
 
+    /// Gives up a claimed volume, which Windows then mounts again.
+    pub fn release(&mut self) {
+        self.claimed = None;
+    }
+
     fn check_range(&self, at: u64, len: usize) -> io::Result<()> {
         let end = at.checked_add(len as u64);
         if end.is_none_or(|e| e > self.len)

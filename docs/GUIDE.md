@@ -1,0 +1,72 @@
+# Step-by-step guide
+
+The example gives C: more room with space from D:.
+
+## Before you start
+
+1. **Back up** what you cannot lose, to another disk or the cloud. A partition on the same disk is not a backup.
+2. Check that both drives are on the **same physical disk**. PartSlide shows each disk on its own. Space cannot
+   be moved from one physical disk to another this way.
+3. Plug in the laptop.
+4. Close programs that use the drive that will move. Games, sync clients and open Explorer windows count.
+5. If the drive is encrypted with BitLocker or Windows device encryption, PartSlide will refuse it.
+   Settings > Privacy & security > Device encryption shows whether that is the case.
+
+## With the window
+
+1. Start `partslide.exe` and choose **Continue as administrator**.
+2. Pick the disk at the top. The map shows its partitions; dark is used, light is free.
+3. Click the drive that needs space (C:), then the one that has some (D:). The two boxes in the sentence below
+   the map do the same, and also offer unallocated space.
+4. Drag the slider. The limit comes from Windows: it knows which files at the end of D: cannot be moved.
+5. Read **After** and **What will happen**. Nothing has been changed so far.
+6. Choose **Review and start**, confirm the backup and type `MOVE`.
+7. Wait. Moving copies the whole drive, including its free space, and reads everything back. A hard disk needs
+   hours for a large partition; an SSD needs minutes.
+
+The moved drive is offline until its move ends. Its letter comes back by itself.
+
+## If it is interrupted
+
+Start PartSlide again. It says that an earlier job is not finished and offers:
+
+- **Finish the job**: goes on where it stopped.
+- **Go back**: only while the original is still complete. Steps that were done stay done.
+
+Until then the drive looks empty or unknown to Windows. **Do not format it, delete it, or run repair tools on
+it.** Do not delete `C:\Program Files\PartSlide\state` either; it holds the only record of how far the move got.
+
+**Stop at the next safe point** in the window does the same on purpose.
+
+## With the command line
+
+From a terminal that was started as administrator:
+
+```powershell
+.\partslide-cli.exe list
+.\partslide-cli.exe plan  --disk 0 --from D --to C --size 20G
+.\partslide-cli.exe apply --disk 0 --from D --to C --size 20G --real-disk
+.\partslide-cli.exe resume
+.\partslide-cli.exe undo
+```
+
+`plan` never changes anything. `apply` refuses real disks without `--real-disk`. Partitions without a letter go by
+their number in `list`, unallocated space by `gap1`, `gap2` and so on.
+
+## Try it on a virtual disk first
+
+1. Open Disk Management, then **Action > Create VHD**. Choose a file, 4 GB, VHDX, dynamically expanding.
+2. Right-click the new disk and initialise it as GPT.
+3. Create two volumes on it and copy some files to them.
+4. Start PartSlide and pick the disk called "virtual disk".
+5. When you are done, right-click the disk in Disk Management, choose **Detach VHD**, and delete the file.
+
+## Messages
+
+| Message | What to do |
+|---|---|
+| ... is in use | Close programs on that drive. A page file on it also counts: move it to C: in the virtual memory settings and restart. |
+| Windows can shrink ... only to ... | Files that cannot be moved sit near the end: page file, hibernation file or restore points. Give less space, or turn those off for that drive. |
+| marked as damaged / chkdsk is not satisfied | Run `chkdsk D: /f`, then try again. |
+| the recovery partition is in the way | Not supported on the disk Windows runs from yet. |
+| the partitions changed since the plan was made | Choose **Refresh** and plan again. |
