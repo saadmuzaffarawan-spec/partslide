@@ -93,7 +93,19 @@ journal that any program could plant would be a way to make PartSlide write wher
 | Moving the running Windows | It cannot be locked. It can still grow, and can give space away. |
 | Moving the recovery partition of the running Windows | Windows RE has to be re-registered (`reagentc`). Planned, needs tests in a virtual machine. |
 | GPT copies that are damaged or disagree | Something else is wrong with that disk. |
-| Running on battery | |
+| Real disks while the PC runs on battery | A long move should not depend on it. Virtual disks are exempt. |
+
+## The window
+
+| Principle | In PartSlide |
+|---|---|
+| Show the consequence before asking ([Nielsen Norman Group on confirmation dialogs](https://www.nngroup.com/articles/confirmation-dialog/)) | The result is the headline, with the disk now and after below it. |
+| Buttons say what they do, and a dangerous action has no default "yes" (same source) | "Give 20 GB" and "Change nothing". Starting needs a typed word, used nowhere else. |
+| Long work shows percent done and a rough time ([progress indicators](https://www.nngroup.com/articles/progress-indicators/)) | Percent, amount, time left in this part, and the numbered steps. |
+| The way out of a dialog is the safe one ([Windows dialog guidance](https://learn.microsoft.com/windows/apps/develop/ui/controls/dialogs-and-flyouts/dialogs)) | Escape or a click outside the dialog changes nothing. |
+| Regular and semibold Segoe UI, sentence case, nothing below 12 px ([Windows typography](https://learn.microsoft.com/windows/apps/design/signature-experiences/typography)) | One typeface, two weights, smallest size 13. |
+
+Colour never carries a meaning alone: every state also has a word or a number. No users have tested the window yet.
 
 ## Choices in the code
 

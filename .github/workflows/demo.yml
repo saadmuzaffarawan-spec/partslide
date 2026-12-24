@@ -1,0 +1,31 @@
+# Films the window on a virtual disk, on a runner that is thrown away. Started by hand.
+name: Demo
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  film:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --release --features record --bin partslide
+      # Runners have no graphics card, so Mesa draws in software.
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z -OutFile mesa.7z
+          if ((Get-FileHash mesa.7z).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') { throw 'unexpected download' }
+          7z e mesa.7z -otarget/release x64/opengl32.dll x64/libgallium_wgl.dll -y
+          choco install ffmpeg --no-progress -y
+      - shell: powershell
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $ffmpeg = 'C:\ProgramData\chocolatey\bin\ffmpeg.exe'
+          ./tools/record-demo.ps1 -Exe target/release/partslide.exe -Work "$env:RUNNER_TEMP\demo" -Ffmpeg $ffmpeg -Out "$pwd\demo.mkv"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo
+          path: demo.mkv*

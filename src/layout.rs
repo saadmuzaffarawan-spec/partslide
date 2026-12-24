@@ -138,7 +138,7 @@ pub fn human(bytes: u64) -> String {
     match bytes {
         0..MIB => format!("{:.0} KB", b / 1024.0),
         MIB..GIB => format!("{:.0} MB", b / MIB as f64),
-        _ if bytes < 1024 * GIB => format!("{:.1} GB", b / GIB as f64),
+        _ if bytes < 1024 * GIB => format!("{} GB", (b / GIB as f64 * 10.0).round() / 10.0),
         _ => format!("{:.2} TB", b / (1024 * GIB) as f64),
     }
 }

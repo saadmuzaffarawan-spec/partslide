@@ -83,9 +83,7 @@ impl Runner {
         if self.job.is_some() {
             return Err("an earlier job has to be finished first".into());
         }
-        if sys::on_battery() {
-            return Err("the PC runs on battery; plug it in first".into());
-        }
+        check_power(access)?;
         let mut raw = context("cannot open the disk", RawDisk::open_rw(disk.number, access))?;
         let (table, _) = context("cannot read the partition table", raw.checked_table())?;
         if table != plan.tables[0] {
@@ -150,8 +148,8 @@ impl Runner {
     /// Continues the job in the journal.
     pub fn resume(&mut self, cancel: &AtomicBool, event: &mut dyn FnMut(Event)) -> Result<Outcome> {
         let _awake = sys::StayAwake::new();
-        if sys::on_battery() {
-            return Err("the PC runs on battery; plug it in first".into());
+        if let Some(job) = &self.job {
+            check_power(job.access)?;
         }
         while let Some(job) = &self.job {
             let Some(step) = job.steps.get(job.at).cloned() else {
@@ -277,6 +275,14 @@ impl Runner {
         };
         context("cannot back up the partition table", { save }())
     }
+}
+
+/// A real disk is not touched on battery. For a virtual disk the journal is protection enough.
+fn check_power(access: Access) -> Result<()> {
+    if access == Access::AnyDisk && sys::on_battery() {
+        return Err("the PC runs on battery; plug it in first".into());
+    }
+    Ok(())
 }
 
 /// chkdsk wants a drive letter or a volume name.

@@ -1,85 +1,157 @@
-//! The disk map: every partition as a block, filled up to its used space.
+//! The disk map: every partition as a block in its real order, filled up to its used space.
 
-use super::theme;
-use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
+use super::theme::{self, strong};
+use eframe::egui::{
+    self, Align2, FontId, Rect, Sense, Stroke, StrokeKind, TextFormat, Ui, pos2, text::LayoutJob, vec2,
+};
 use partslide::layout::{Guid, Table, human};
-use partslide::plan::DiskInfo;
+use partslide::plan::{DiskInfo, Source};
 
-enum Block {
-    Part(Guid),
-    Gap,
+/// What the map marks: the drive that receives, the one that gives, and how much.
+#[derive(Clone, Copy, Default)]
+pub struct Marks {
+    pub to: Option<Guid>,
+    pub from: Option<Source>,
+    /// Space already added, so on the "after" map only.
+    pub gained: u64,
 }
 
-/// Draws `table` across the whole width. `marked` partitions get a frame in the accent colour.
-/// Returns the partition that was clicked.
-pub fn show(ui: &mut Ui, disk: &DiskInfo, table: &Table, marked: &[Guid], height: f32) -> Option<Guid> {
-    let mut blocks: Vec<(u64, u64, Block)> =
-        table.entries.iter().map(|e| (e.start, e.len, Block::Part(e.id))).collect();
-    blocks.extend(table.gaps().into_iter().map(|(start, len)| (start, len, Block::Gap)));
+pub struct Answer {
+    pub clicked: Option<Guid>,
+    /// Bytes per point, to turn a drag into an amount.
+    pub scale: f64,
+    pub drag: f32,
+}
+
+const HEIGHT: f32 = 64.0;
+
+pub fn show(ui: &mut Ui, disk: &DiskInfo, table: &Table, marks: Marks) -> Answer {
+    let mut blocks: Vec<(u64, u64, Option<Guid>)> =
+        table.entries.iter().map(|e| (e.start, e.len, Some(e.id))).collect();
+    blocks.extend(table.gaps().into_iter().map(|(start, len)| (start, len, None)));
     blocks.sort_by_key(|b| b.0);
-    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    let widths = widths(&blocks.iter().map(|b| b.1).collect::<Vec<_>>(), area.width());
+    let (area, whole) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::drag());
+    let sizes: Vec<u64> = blocks.iter().map(|b| b.1).collect();
+    let (widths, scale) = widths(&sizes, area.width());
+    let mut answer = Answer { clicked: None, scale, drag: whole.drag_delta().x };
     let mut x = area.left();
-    let mut clicked = None;
-    for ((start, len, block), width) in blocks.iter().zip(widths) {
-        let rect = Rect::from_min_size(Pos2::new(x, area.top()), Vec2::new(width - 3.0, height));
+    for ((start, len, id), width) in blocks.iter().zip(widths) {
+        let rect = Rect::from_min_size(pos2(x, area.top()), vec2(width - 4.0, HEIGHT));
         x += width;
-        let painter = ui.painter_at(rect.expand(2.0));
-        let (title, detail) = match block {
-            Block::Gap => {
-                painter.rect(rect, 3, theme::PAPER, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
-                ("Unallocated".to_owned(), human(*len))
-            }
-            Block::Part(id) => {
-                let volume = disk.volumes.get(id);
-                let free = volume.map_or(0, |v| v.free);
-                // Free space of the *current* partition minus what the plan takes or gives.
-                let old = disk.table.as_ref().and_then(|t| t.get(*id)).map_or(*len, |e| e.len);
-                let used = if free > 0 { old.saturating_sub(free) } else { *len };
-                let share = (used as f32 / *len as f32).clamp(0.0, 1.0);
-                painter.rect_filled(rect, 3, theme::TINT);
-                let mut fill = rect;
-                fill.set_width(rect.width() * share);
-                painter.rect_filled(fill, 3, if free > 0 { theme::BLOCK } else { theme::LINE });
-                if marked.contains(id) {
-                    painter.rect_stroke(rect, 3, Stroke::new(2.5, theme::ACCENT), StrokeKind::Inside);
-                }
-                let response = ui.interact(rect, ui.scope_id().with((*start, *id, "block")), Sense::click());
-                if response.on_hover_text(format!("{}, {}", disk.name_of(*id), human(*len))).clicked() {
-                    clicked = Some(*id);
-                }
-                let left = (*len).saturating_sub(used);
-                let detail = if free > 0 { format!("{}, {} free", human(*len), human(left)) } else { human(*len) };
-                (disk.name_of(*id), detail)
-            }
+        let painter = ui.painter_at(rect.expand(3.0));
+        let Some(id) = id else {
+            let chosen = marks.from == Some(Source::Gap(*start));
+            painter.rect_filled(rect, 4, theme::PAPER);
+            let line = if chosen { Stroke::new(2.0, theme::ACCENT) } else { Stroke::new(1.0, theme::LINE) };
+            painter.rect_stroke(rect, 4, line, StrokeKind::Inside);
+            label(ui, rect, "Unallocated", &human(*len), theme::SOFT);
+            continue;
         };
-        if rect.width() > 60.0 {
-            let at = rect.left_top() + vec2(10.0, 9.0);
-            let painter = painter.with_clip_rect(rect.shrink(4.0));
-            painter.text(at, Align2::LEFT_TOP, title, FontId::new(15.0, theme::bold()), theme::INK);
-            painter.text(at + vec2(0.0, 21.0), Align2::LEFT_TOP, detail, FontId::proportional(13.0), theme::INK);
+        let volume = disk.volumes.get(id);
+        let free = volume.map_or(0, |v| v.free);
+        let old = disk.table.as_ref().and_then(|t| t.get(*id)).map_or(*len, |e| e.len);
+        let name = disk.name_of(*id);
+        if free == 0 {
+            painter.rect_filled(rect, 4, theme::FIXED);
+            label(ui, rect, &name, &human(*len), theme::SOFT);
+        } else {
+            let used = old.saturating_sub(free);
+            let left = len.saturating_sub(used);
+            let part = |bytes: u64| rect.width() * (bytes as f64 / *len as f64).clamp(0.0, 1.0) as f32;
+            painter.rect_filled(rect, 4, theme::FREE);
+            let mut fill = rect;
+            fill.set_width(part(used));
+            painter.rect_filled(fill, 4, if left < len / 10 { theme::FULL } else { theme::USED });
+            if marks.gained > 0 && marks.to == Some(*id) {
+                let mut new = rect;
+                new.set_left(rect.right() - part(marks.gained));
+                painter.rect_filled(new, 4, theme::ACCENT);
+                if new.width() > 64.0 {
+                    let text = format!("+{}", human(marks.gained));
+                    painter.text(
+                        new.center(),
+                        Align2::CENTER_CENTER,
+                        text,
+                        FontId::new(16.0, theme::bold()),
+                        theme::PAPER,
+                    );
+                }
+            }
+            if marks.to == Some(*id) || marks.from == Some(Source::Partition(*id)) {
+                painter.rect_stroke(rect, 4, Stroke::new(2.0, theme::ACCENT), StrokeKind::Inside);
+            }
+            let mut room = rect;
+            if marks.gained > 0 && marks.to == Some(*id) {
+                room.set_right(rect.right() - part(marks.gained));
+            }
+            label(ui, room, &name, &format!("{} free of {}", human(left), human(*len)), theme::INK);
+        }
+        let response = ui.interact(rect, whole.id.with(*id), Sense::click());
+        let entry = table.get(*id);
+        let hint = match entry.and_then(|e| disk.why_not_resize(e)) {
+            Some(why) => format!("{name}, {}\nNot available: {why}", human(*len)),
+            None => format!("{name}, {}", human(*len)),
+        };
+        if response.on_hover_text(hint).clicked() {
+            answer.clicked = Some(*id);
         }
     }
-    clicked
+    answer
 }
 
-/// Shares the width by size, but keeps small partitions visible.
-fn widths(sizes: &[u64], total: f32) -> Vec<f32> {
-    const MIN: f32 = 14.0;
-    let sum: f32 = sizes.iter().map(|s| *s as f32).sum::<f32>().max(1.0);
-    let raw: Vec<f32> = sizes.iter().map(|s| (*s as f32 / sum * total).max(MIN)).collect();
-    let over = raw.iter().sum::<f32>() - total;
-    let wide: f32 = raw.iter().filter(|w| **w > 4.0 * MIN).sum::<f32>().max(1.0);
-    raw.iter().map(|w| if *w > 4.0 * MIN { w - over * w / wide } else { *w }).collect()
+/// Two lines inside a block, cut with an ellipsis, or nothing if there is no room.
+fn label(ui: &Ui, rect: Rect, title: &str, detail: &str, color: egui::Color32) {
+    if rect.width() < 56.0 {
+        return;
+    }
+    let mut y = rect.top() + 10.0;
+    for (text, font) in [(title, FontId::new(15.0, theme::bold())), (detail, FontId::proportional(13.0))] {
+        let mut job = LayoutJob::single_section(text.into(), TextFormat::simple(font, color));
+        job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 24.0);
+        let galley = ui.painter().layout_job(job);
+        let height = galley.size().y;
+        ui.painter().galley(pos2(rect.left() + 12.0, y), galley, color);
+        y += height + 2.0;
+    }
+}
+
+/// Shares the width by size but keeps small partitions visible. Also returns bytes per point.
+fn widths(sizes: &[u64], total: f32) -> (Vec<f32>, f64) {
+    const MIN: f32 = 16.0;
+    let sum = sizes.iter().sum::<u64>().max(1) as f64;
+    let small = |s: &u64| (*s as f64 / sum * f64::from(total)) < f64::from(MIN);
+    let fixed = sizes.iter().filter(|s| small(s)).count() as f32 * MIN;
+    let rest = sizes.iter().filter(|s| !small(s)).sum::<u64>().max(1) as f64;
+    let scale = rest / f64::from((total - fixed).max(1.0));
+    (sizes.iter().map(|s| if small(s) { MIN } else { (*s as f64 / scale) as f32 }).collect(), scale)
+}
+
+/// A thin bar showing how full a drive is.
+pub fn meter(ui: &mut Ui, used: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
+    ui.painter().rect_filled(rect, 4, theme::FREE);
+    let mut fill = rect;
+    fill.set_width(rect.width() * used.clamp(0.0, 1.0));
+    ui.painter().rect_filled(fill, 4, if used > 0.9 { theme::FULL } else { theme::USED });
 }
 
 pub fn legend(ui: &mut Ui) {
+    let items = [
+        (theme::USED, "Used"),
+        (theme::FREE, "Free"),
+        (theme::ACCENT, "Added"),
+        (theme::FIXED, "System, stays as it is"),
+    ];
     ui.horizontal(|ui| {
-        for (color, text) in [(theme::BLOCK, "used"), (theme::TINT, "free"), (theme::PAPER, "unallocated")] {
-            let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), Sense::hover());
-            ui.painter().rect(r, 2, color, Stroke::new(1.0, theme::LINE), StrokeKind::Inside);
-            ui.label(egui::RichText::new(text).size(12.5).color(theme::SOFT));
+        for (color, text) in items {
+            let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+            ui.painter().rect_filled(r, 2, color);
+            theme::soft(ui, text);
             ui.add_space(8.0);
         }
     });
+}
+
+pub fn caption(ui: &mut Ui, text: &str) {
+    ui.label(strong(text, 14.0).color(theme::SOFT));
 }

@@ -1,10 +1,11 @@
 //! Lets the real window click through a job by itself and pipes what it shows to ffmpeg.
 //! Used once per demo video, on a virtual disk (see tools/record-demo.ps1).
 
-use super::{App, Confirm};
+use super::{App, Confirm, Goal, Live, Work};
 use eframe::egui;
-use partslide::layout::MIB;
-use partslide::plan::Source;
+use partslide::layout::{Entry, GIB, Guid, MIB, TYPE_BASIC, TYPE_EFI, TYPE_MSR, TYPE_RECOVERY, Table};
+use partslide::mover::Stage;
+use partslide::plan::{DiskInfo, Source, Volume};
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -24,7 +25,84 @@ pub struct Recorder {
     pub press_start: bool,
 }
 
+/// Shows one screen with invented disks and saves it, to look at the design without any disk.
+/// `PARTSLIDE_SAMPLE` names the screen, `PARTSLIDE_RECORD` the file.
+fn sample(app: &mut App, ctx: &egui::Context, screen: &str, out: &str) {
+    ctx.request_repaint_after(Duration::from_millis(30));
+    app.recorder.frames += 1;
+    if app.recorder.frames == 1 {
+        app.elevated = screen != "welcome";
+        (app.scan, app.asking, app.message) = (None, None, None);
+        app.disks = vec![disk(0, "Samsung SSD 980", false), disk(1, "Msft Virtual Disk", true)];
+        app.disks[1].blocked = Some("dynamic disks are not supported".into());
+        app.suggest();
+        for d in &app.disks {
+            app.minimum.extend(d.volumes.iter().map(|(id, v)| (*id, Ok(v.free / 4 + 40 * GIB))));
+        }
+        match screen {
+            "confirm" => app.confirm = Some(Confirm { backup: true, real: false, typed: "MO".into() }),
+            "blocked" => app.choose_disk(1),
+            "refused" => {
+                let table = app.disks[0].table.as_mut().unwrap();
+                table.entries.swap(3, 4);
+                let (a, b) = (table.entries[3].len, table.entries[2].start + table.entries[2].len);
+                table.entries[3].start = b;
+                table.entries[4].start = b + a;
+            }
+            "work" => {
+                let steps = app.disks[0].plan(app.source.unwrap(), app.receiver.unwrap(), 60 * GIB).unwrap();
+                let live = Live {
+                    step: 1,
+                    text: "Move".into(),
+                    progress: Some((Stage::Copying, 151 * GIB, 340 * GIB)),
+                    since: Instant::now().checked_sub(Duration::from_secs(300)),
+                };
+                let (tx, done) = std::sync::mpsc::channel();
+                std::mem::forget(tx);
+                app.goal = Some(Goal { id: app.receiver.unwrap(), name: "C: (Windows)".into(), before: 6 * GIB });
+                let steps = app.disks[0].describe(&steps);
+                app.work = Some(Work { live: Arc::new(Mutex::new(live)), cancel: Default::default(), done, steps });
+            }
+            _ => {}
+        }
+    }
+    if app.recorder.frames == 12 {
+        let out = out.to_owned();
+        ctx.request_screenshot(move |image| {
+            let mut ppm = format!("P6\n{} {}\n255\n", image.width(), image.height()).into_bytes();
+            ppm.extend(image.pixels().iter().flat_map(|p| [p.r(), p.g(), p.b()]));
+            std::fs::write(out, ppm).unwrap();
+            std::process::exit(0);
+        });
+    }
+}
+
+fn disk(number: u32, model: &str, is_virtual: bool) -> DiskInfo {
+    let parts = [
+        (TYPE_EFI, 100 * MIB, "", None, 0),
+        (TYPE_MSR, 16 * MIB, "", None, 0),
+        (TYPE_BASIC, 120 * GIB, "Windows", Some('C'), 6 * GIB + 700 * MIB),
+        (TYPE_BASIC, 340 * GIB, "Games", Some('D'), 212 * GIB),
+        (TYPE_RECOVERY, 700 * MIB, "", None, 0),
+    ];
+    let mut info = DiskInfo { number, model: model.into(), len: 477 * GIB, is_virtual, ..Default::default() };
+    let (mut at, mut entries) = (MIB, Vec::new());
+    for (i, (kind, len, label, letter, free)) in parts.into_iter().enumerate() {
+        let id = Guid([i as u8 + 1 + 16 * number as u8; 16]);
+        entries.push(Entry { id, kind, attrs: 0, name: String::new(), start: at, len });
+        let windows = letter == Some('C');
+        let fs = "NTFS".into();
+        info.volumes.insert(id, Volume { letter, label: label.into(), fs, free, windows, ..Default::default() });
+        at += len;
+    }
+    info.table = Some(Table { disk_id: Guid([99; 16]), sector: 512, usable: (MIB, at + MIB), entries });
+    info
+}
+
 pub fn drive(app: &mut App, ctx: &egui::Context) {
+    if let (Ok(screen), Ok(out)) = (std::env::var("PARTSLIDE_SAMPLE"), std::env::var("PARTSLIDE_RECORD")) {
+        return sample(app, ctx, &screen, &out);
+    }
     let Ok(out) = std::env::var("PARTSLIDE_RECORD") else { return };
     ctx.request_repaint_after(Duration::from_millis(15));
     let slot = app.recorder.last.clone();
@@ -38,8 +116,9 @@ pub fn drive(app: &mut App, ctx: &egui::Context) {
     let next = match r.scene {
         0 => {
             // Only ever a virtual disk.
-            if let Some(i) = app.disks.iter().position(|d| d.is_virtual && d.blocked.is_none()) {
-                app.disk = i;
+            let found = app.disks.iter().position(|d| d.is_virtual && d.blocked.is_none());
+            if let Some(i) = found.filter(|i| *i != app.disk) {
+                app.choose_disk(i);
             }
             app.scan.is_none() && app.disks.get(app.disk).is_some_and(|d| d.is_virtual) && t > 2.5
         }
@@ -47,9 +126,7 @@ pub fn drive(app: &mut App, ctx: &egui::Context) {
             let parts: Vec<_> = app.disks[app.disk].table.iter().flat_map(|t| &t.entries).map(|e| e.id).collect();
             let parts: Vec<_> = parts.into_iter().filter(|id| app.disks[app.disk].volumes.contains_key(id)).collect();
             app.receiver = parts.first().copied();
-            if r.scene == 2 {
-                app.source = parts.last().map(|id| Source::Partition(*id));
-            }
+            app.source = parts.last().map(|id| Source::Partition(*id));
             t > 1.8 && (r.scene == 1 || !app.minimum.is_empty())
         }
         3 => {

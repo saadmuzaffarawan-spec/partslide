@@ -26,12 +26,14 @@ the download with `Get-FileHash`. Building it yourself takes one command, [see b
 
 ## Use
 
-1. Click the drive that needs space, then the one that has some.
-2. Drag the slider.
-3. Read the new layout and the list of steps. Nothing has been changed so far.
+1. PartSlide suggests which drive gets space and which one gives it. Change either by clicking the map or in the boxes.
+2. Drag the map or the slider until the amount is right.
+3. Compare **Now** and **After** and the list of steps. Nothing has been changed so far.
 4. Choose **Review and start**, confirm that you have a backup, and type `MOVE`.
 
-![The plan, before anything is changed](docs/images/plan.png)
+![The plan with the layout now and after, and three numbered steps](docs/images/plan.png)
+
+*The plan, shown here with made-up disks. Nothing is changed until you confirm it.*
 
 The [step-by-step guide](docs/GUIDE.md) covers preparation, interruptions, the command line, error messages, and how
 to practise on a virtual disk.
@@ -47,7 +49,7 @@ to practise on a virtual disk.
 - **The partition table is backed up** before the first change.
 
 It refuses BitLocker drives, file systems other than NTFS, damaged volumes, MBR disks, dynamic disks, Storage Spaces,
-USB and SD drives, and laptops on battery. It does not move the EFI partition, the running Windows, or the recovery
+USB and SD drives, and real disks in a laptop on battery. It does not move the EFI partition, the running Windows, or the recovery
 partition of the running Windows. [Why](docs/DESIGN.md#what-is-refused).
 
 ## What was tested

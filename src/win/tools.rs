@@ -23,13 +23,14 @@ fn run(program: &str, args: &[&str]) -> io::Result<(i32, String)> {
 }
 
 /// Runs a Storage module script with `$p` set to the partition. Only numbers and GUIDs are ever
-/// inserted into scripts.
+/// inserted into scripts. After a change to the table, Windows needs a moment to list it again.
 fn with_partition(disk: u32, id: Guid, script: &str) -> io::Result<String> {
     let script = format!(
         "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; \
-         try {{ Update-HostStorageCache; \
-         $p=@(Get-Partition -DiskNumber {disk} | Where-Object Guid -eq '{{{id}}}'); \
-         if($p.Count -ne 1){{throw 'partition not found'}}; $p=$p[0]; {script} }} \
+         try {{ for($i=0; ; $i++) {{ Update-HostStorageCache; \
+         $p=@(Get-Partition -DiskNumber {disk} -ErrorAction SilentlyContinue | Where-Object Guid -eq '{{{id}}}'); \
+         if($p.Count -eq 1){{break}}; if($i -ge 40){{throw 'Windows does not list the partition'}}; \
+         Start-Sleep -Milliseconds 500 }}; $p=$p[0]; {script} }} \
          catch {{ [Console]::Out.Write($_.Exception.Message); exit 1 }}"
     );
     let args = ["-NoProfile", "-NonInteractive", "-Command", &script];
