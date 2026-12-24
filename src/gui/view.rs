@@ -531,8 +531,10 @@ fn usage(ui: &mut Ui, disk: &DiskInfo, id: Guid) {
     let free = disk.volumes.get(&id).map_or(0, |v| v.free);
     ui.add_space(4.0);
     map::meter(ui, 1.0 - free as f32 / len as f32);
-    ui.add_space(15.0);
+    ui.add_space(3.0);
     soft(ui, format!("{} free of {}", human(free), human(len)));
+    // As tall as the card with the slider.
+    ui.add_space(12.0);
 }
 
 fn steps(ui: &mut Ui, disk: &DiskInfo, plan: &Plan) {
