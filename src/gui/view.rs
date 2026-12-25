@@ -319,7 +319,8 @@ impl App {
                     });
                 match self.source {
                     Some(Source::Partition(id)) => usage(ui, disk, id),
-                    _ => soft(ui, "Space that belongs to no drive"),
+                    Some(Source::Gap(_)) => soft(ui, "Space that belongs to no drive"),
+                    None => {}
                 }
             });
             card(&mut columns[1], |ui| {

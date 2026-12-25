@@ -14,7 +14,9 @@ are in between, it moves them as well.
 > nobody has audited it. A mistake in a partition tool can cost you everything on the disk.
 > [What was tested](#what-was-tested) has the details.
 
-![PartSlide working on a virtual disk](docs/images/demo.gif)
+![PartSlide giving 2.8 GB to a full drive, past a partition in between](docs/images/demo.gif)
+
+*The real program on a virtual disk. The copying part is sped up 2.5 times.*
 
 ## Install
 
@@ -59,7 +61,11 @@ partition of the running Windows. [Why](docs/DESIGN.md#what-is-refused).
 | Moving, on a simulated disk | The power fails at every single write, flush and journal update, then again during recovery. Unflushed sectors are lost at random. Afterwards the partition and its neighbours must match byte for byte. |
 | Planner and parsers | Property tests with random layouts and random or damaged input; fuzzing in CI. |
 | The whole program on VHDX disks | Real NTFS volumes with 512-byte and 4K sectors. File hashes, sizes, drive letters and `chkdsk` are compared before and after. |
+| The window | One full job on a virtual disk, the one in the film above. |
 | Interruptions on VHDX disks | The program is killed several times during a copy and the disk is pulled each time, then the job is resumed. |
+
+The [virtual disk tests](.github/workflows/ci.yml) run on GitHub's Windows Server machines for every change. On Windows 11,
+only some of them have been run, on development builds.
 
 | Not tested | |
 |---|---|
