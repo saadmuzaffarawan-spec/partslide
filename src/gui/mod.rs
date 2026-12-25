@@ -152,6 +152,8 @@ impl App {
             let (now, before) = (partslide::layout::human(v.free), partslide::layout::human(goal.before));
             message.title = format!("{} now has {now} free", goal.name);
             message.text = format!("It had {before} before. Every step was carried out and checked.");
+            // Suggesting the next move now would only undo this one.
+            (self.source, self.receiver) = (None, None);
         }
     }
 

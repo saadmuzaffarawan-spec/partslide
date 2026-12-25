@@ -200,7 +200,11 @@ impl App {
                 );
             };
             let marks = Marks { to: self.receiver, from: self.source, gained: 0 };
-            map::caption(ui, "Now");
+            ui.horizontal(|ui| {
+                map::caption(ui, "Now");
+                ui.add_space(16.0);
+                map::legend(ui);
+            });
             if let Some(id) = map::show(ui, &disk, table, marks).clicked
                 && table.get(id).is_some_and(|e| disk.why_not_resize(e).is_none())
             {
@@ -214,7 +218,6 @@ impl App {
                 let answer = map::show(ui, &disk, last, Marks { gained: plan.amount, ..marks });
                 self.drag(table, answer.drag, answer.scale, low, high);
             }
-            map::legend(ui);
             ui.add_space(4.0);
             if let Some(why) = &disk.blocked {
                 return notice(ui, true, "This disk cannot be changed", &sentence(why));
@@ -378,7 +381,8 @@ impl App {
                 ui.set_width(520.0);
                 ui.label(strong(format!("Give {} to {}?", human(plan.amount), disk.name_of(to)), 20.0));
                 if !moved.is_empty() {
-                    ui.label(format!("{} will be offline while it is moved. {}", moved.join(" and "), duration(&plan)));
+                    let it = if moved.len() == 1 { "it is" } else { "they are" };
+                    ui.label(format!("{} will be offline while {it} moved. {}", moved.join(" and "), duration(&plan)));
                 }
                 ui.label("PartSlide is early software. If the PC loses power, open it again and it finishes the job, but it cannot protect you from a failing disk.");
                 ui.add_space(8.0);
@@ -436,9 +440,13 @@ impl App {
                 None => "Finishing the job".into(),
             };
             ui.label(strong(title, 28.0));
-            ui.label(
-                RichText::new(format!("Step {} of {count}", (live.step + 1).min(count))).size(16.0).color(theme::SOFT),
-            );
+            let waiting = live.step == 0 && live.text.starts_with("Checking");
+            let at = match live.step {
+                _ if waiting => "Checking the drives before anything is changed".into(),
+                step if step >= count => "All steps are done, one last check".into(),
+                step => format!("Step {} of {count}", step + 1),
+            };
+            ui.label(RichText::new(at).size(16.0).color(theme::SOFT));
             ui.add_space(16.0);
             card(ui, |ui| match live.progress {
                 Some((stage, done, total)) => {
@@ -475,7 +483,7 @@ impl App {
                 }
             });
             ui.add_space(8.0);
-            timeline(ui, &work.steps, live.step, live.text.starts_with("Checking") && live.step == 0);
+            timeline(ui, &work.steps, live.step, waiting);
         });
     }
 
@@ -597,7 +605,8 @@ fn sentence(text: &str) -> String {
 
 fn time(secs: f32) -> String {
     match secs as u64 {
-        s @ 0..=89 => format!("{s} seconds"),
+        0..=9 => "a few seconds".into(),
+        s @ 10..=89 => format!("{s} seconds"),
         s @ 90..=5400 => format!("{} minutes", s.div_ceil(60)),
         s => format!("{:.1} hours", s as f32 / 3600.0),
     }

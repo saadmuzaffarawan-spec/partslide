@@ -39,7 +39,7 @@ impl Job {
 }
 
 pub enum Event<'a> {
-    /// Step index and what it does right now.
+    /// How many steps are done, and what happens right now.
     Step(usize, &'a str),
     Progress(Stage, u64, u64),
 }
@@ -98,9 +98,9 @@ impl Runner {
             }
         }
         let mut checked: Vec<Guid> = Vec::new();
-        for (i, id) in plan.steps.iter().map(Step::id).enumerate() {
+        for id in plan.steps.iter().map(Step::id) {
             if !checked.contains(&id) {
-                event(Event::Step(i, &format!("Checking {}", disk.name_of(id))));
+                event(Event::Step(0, &format!("Checking {}", disk.name_of(id))));
                 let path = target(disk, id);
                 tools::check_volume(&path, true).map_err(|e| format!("{}: {e}", disk.name_of(id)))?;
                 checked.push(id);
@@ -252,9 +252,9 @@ impl Runner {
         let disks = inventory::list_disks();
         let disk = disks.iter().find(|d| d.number == number).ok_or("the disk is gone")?;
         let mut problems = Vec::new();
-        for (i, step) in job.steps.iter().enumerate() {
+        for step in &job.steps {
             if let Step::Move { id, .. } = step {
-                event(Event::Step(i, &format!("Checking {}", disk.name_of(*id))));
+                event(Event::Step(job.steps.len(), &format!("Checking {}", disk.name_of(*id))));
                 if let Err(e) = tools::check_volume(&target(disk, *id), true) {
                     problems.push(format!("{}: {e}", disk.name_of(*id)));
                 }
