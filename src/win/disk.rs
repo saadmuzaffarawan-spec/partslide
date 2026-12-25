@@ -129,12 +129,12 @@ impl RawDisk {
         let guid = |b: &[u8], at: usize| Guid(std::array::from_fn(|i| b[at + i]));
         let mut entries = Vec::new();
         let mut numbers = Vec::new();
-        for e in raw[HEAD..].chunks_exact(ENTRY).take(u32_at(&raw, 4) as usize) {
+        for e in raw[HEAD..].as_chunks::<ENTRY>().0.iter().take(u32_at(&raw, 4) as usize) {
             let kind = guid(e, 32);
             if kind == Guid::default() {
                 continue;
             }
-            let name: Vec<u16> = e[72..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let name: Vec<u16> = e[72..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let id = guid(e, 48);
             numbers.push((id, u32_at(e, 24)));
             let (start, len, attrs) = (u64_at(e, 8), u64_at(e, 16), u64_at(e, 64));
@@ -243,7 +243,7 @@ impl mover::Disk for RawDisk {
             p[32..48].copy_from_slice(&e.kind.0);
             p[48..64].copy_from_slice(&e.id.0);
             p[64..72].copy_from_slice(&e.attrs.to_le_bytes());
-            for (c, u) in p[72..].chunks_exact_mut(2).zip(e.name.encode_utf16()) {
+            for (c, u) in p[72..].as_chunks_mut::<2>().0.iter_mut().zip(e.name.encode_utf16()) {
                 c.copy_from_slice(&u.to_le_bytes());
             }
             raw.extend_from_slice(&p);

@@ -56,14 +56,14 @@ pub fn parse(bytes: &[u8], base: u64, sector: u64, lba: u64) -> Result<Table, St
     let bytes_of = |lba: u64| lba.checked_mul(sector).ok_or("GPT position overflows");
     let after = |lba: u64| lba.checked_add(1).ok_or("GPT position overflows").and_then(bytes_of);
     let mut entries = Vec::new();
-    for raw in array.chunks_exact(128) {
+    for raw in array.as_chunks::<128>().0 {
         let kind = guid_at(raw, 0).ok_or(SHORT)?;
         if kind == Guid::default() {
             continue;
         }
         let (first, last) = (u64_at(raw, 32).ok_or(SHORT)?, u64_at(raw, 40).ok_or(SHORT)?);
         let start = bytes_of(first)?;
-        let name: Vec<u16> = raw[56..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let name: Vec<u16> = raw[56..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         entries.push(Entry {
             kind,
             id: guid_at(raw, 16).ok_or(SHORT)?,
@@ -99,13 +99,13 @@ pub fn parse_both(head: &[u8], tail: &[u8], disk_len: u64, sector: u64) -> Resul
 #[cfg(test)]
 pub(crate) fn build(t: &Table, lba: u64, other: u64, entries_lba: u64) -> (Vec<u8>, Vec<u8>) {
     let mut array = vec![0u8; 128 * 128];
-    for (raw, e) in array.chunks_exact_mut(128).zip(&t.entries) {
+    for (raw, e) in array.as_chunks_mut::<128>().0.iter_mut().zip(&t.entries) {
         raw[..16].copy_from_slice(&e.kind.0);
         raw[16..32].copy_from_slice(&e.id.0);
         raw[32..40].copy_from_slice(&(e.start / t.sector).to_le_bytes());
         raw[40..48].copy_from_slice(&(e.end() / t.sector - 1).to_le_bytes());
         raw[48..56].copy_from_slice(&e.attrs.to_le_bytes());
-        for (c, u) in raw[56..].chunks_exact_mut(2).zip(e.name.encode_utf16()) {
+        for (c, u) in raw[56..].as_chunks_mut::<2>().0.iter_mut().zip(e.name.encode_utf16()) {
             c.copy_from_slice(&u.to_le_bytes());
         }
     }
