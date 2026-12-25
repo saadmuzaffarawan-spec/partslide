@@ -90,3 +90,32 @@ jobs:
           path: bin
       - shell: powershell
         run: ./tests/e2e.ps1 -Exe bin/partslide-cli.exe -Work "$env:RUNNER_TEMP\vhd" -Only ${{ matrix.test }}
+
+  practice-disk:
+    name: Practice disk
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: partslide-windows-x64
+          path: bin
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\with space"
+          ./tools/practice-disk.ps1 -Folder $folder
+          $full, $room = 'Nearly full', 'Has room' | ForEach-Object { Get-Volume -FileSystemLabel $_ }
+          $before = (Get-FileHash "$($full.DriveLetter):\*", "$($room.DriveLetter):\*").Hash
+          $number = (Get-Partition -DriveLetter $full.DriveLetter).DiskNumber
+          bin/partslide-cli.exe apply --disk $number --from $room.DriveLetter --to $full.DriveLetter --size 1G --yes
+          if ($LASTEXITCODE) { throw 'the move failed' }
+          $after = (Get-FileHash "$($full.DriveLetter):\*", "$($room.DriveLetter):\*").Hash
+          if ("$before" -ne "$after" -or $before.Count -ne 4) { throw 'the files differ' }
+          if ((Get-Partition -DriveLetter $full.DriveLetter).Size -ne 2GB) { throw 'wrong size' }
+          Dismount-DiskImage "$folder\practice-disk.vhdx" | Out-Null
+          ./tools/practice-disk.ps1 -Folder $folder
+          if (-not (Test-Path "$($full.DriveLetter):\READ ME.txt")) { throw 'not attached again' }
+          ./tools/practice-disk.ps1 -Folder $folder -Remove
+          if (Test-Path "$folder\practice-disk.vhdx") { throw 'not removed' }

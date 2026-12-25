@@ -56,11 +56,15 @@ their number in `list`, unallocated space by `gap1`, `gap2` and so on.
 
 ## Try it on a virtual disk first
 
-1. Open Disk Management, then **Action > Create VHD**. Choose a file, 4 GB, VHDX, dynamically expanding.
-2. Right-click the new disk and initialise it as GPT.
-3. Create two volumes on it and copy some files to them.
-4. Start PartSlide and pick the disk called "virtual disk".
-5. When you are done, right-click the disk in Disk Management, choose **Detach VHD**, and delete the file.
+[`tools/practice-disk.ps1`](../tools/practice-disk.ps1) makes one: a 4 GB disk in a single file, with a drive that is
+nearly full and one that has room. From a terminal that was started as administrator:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\practice-disk.ps1
+```
+
+Start PartSlide and pick the disk called "Virtual disk". Each drive has a `READ ME.txt` to look at before and after.
+When you are done, run the same command with `-Remove`.
 
 ## Messages
 
