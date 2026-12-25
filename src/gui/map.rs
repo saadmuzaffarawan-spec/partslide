@@ -51,7 +51,7 @@ pub fn show(ui: &mut Ui, disk: &DiskInfo, table: &Table, marks: Marks) -> Answer
         let free = volume.map_or(0, |v| v.free);
         let old = disk.table.as_ref().and_then(|t| t.get(*id)).map_or(*len, |e| e.len);
         let name = disk.name_of(*id);
-        if free == 0 {
+        if free == 0 || table.get(*id).is_some_and(|e| e.kind != partslide::layout::TYPE_BASIC) {
             painter.rect_filled(rect, 4, theme::FIXED);
             label(ui, rect, &name, &human(*len), theme::SOFT);
         } else {

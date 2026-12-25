@@ -1,4 +1,5 @@
 mod map;
+mod more;
 #[cfg(feature = "record")]
 mod record;
 mod theme;
@@ -18,6 +19,13 @@ use std::time::{Duration, Instant};
 pub fn main() -> eframe::Result {
     let viewport =
         egui::ViewportBuilder::default().with_inner_size([1000.0, 720.0]).with_min_inner_size([760.0, 560.0]);
+    // Sample screens are drawn where nobody sees them.
+    #[cfg(feature = "record")]
+    let viewport = if std::env::var_os("PARTSLIDE_SAMPLE").is_some() {
+        viewport.with_position([-6000.0, -6000.0]).with_active(false).with_taskbar(false)
+    } else {
+        viewport
+    };
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
         "PartSlide",
@@ -72,7 +80,11 @@ struct Confirm {
 pub struct App {
     ctx: egui::Context,
     elevated: bool,
-    scan: Option<Receiver<Vec<DiskInfo>>>,
+    scan: Option<Receiver<(Vec<DiskInfo>, Vec<char>)>>,
+    /// Drives whose page file is in use.
+    page_files: Vec<char>,
+    page: more::Page,
+    more: more::More,
     disks: Vec<DiskInfo>,
     disk: usize,
     source: Option<Source>,
@@ -104,6 +116,9 @@ impl App {
             ctx,
             elevated,
             scan: None,
+            page_files: vec![],
+            page: Default::default(),
+            more: Default::default(),
             disks: vec![],
             disk: 0,
             source: None,
@@ -130,7 +145,7 @@ impl App {
         let (tx, rx) = channel();
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(win::list_disks());
+            let _ = tx.send((win::list_disks(), win::page_files()));
             ctx.request_repaint();
         });
         self.scan = Some(rx);
@@ -174,8 +189,9 @@ impl App {
     }
 
     fn poll(&mut self) {
-        if let Some(disks) = self.scan.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        if let Some((disks, page_files)) = self.scan.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.disks = disks;
+            self.page_files = page_files;
             self.scan = None;
             self.suggest();
         }
@@ -265,6 +281,7 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
+        self.poll_more(ctx);
         if self.work.is_some() {
             ctx.request_repaint_after(Duration::from_millis(250));
             // Closing the window in the middle of a job only asks it to stop at a safe point.

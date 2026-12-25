@@ -11,7 +11,7 @@ use partslide::win::{self, Access, Job};
 use std::cmp::Ordering;
 use std::sync::atomic::Ordering::Relaxed;
 
-fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     Frame::new().fill(theme::PAPER).stroke(Stroke::new(1.0, theme::LINE)).corner_radius(4).inner_margin(16).show(
         ui,
         |ui| {
@@ -22,14 +22,14 @@ fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 }
 
 /// The strip at the bottom with the main button. `add` runs right to left.
-fn footer(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub fn footer(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let frame = Frame::new().fill(theme::PAPER).inner_margin(Margin::symmetric(32, 14));
     Panel::bottom("footer").exact_size(68.0).resizable(false).frame(frame).show(ui, |ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), add);
     });
 }
 
-fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub fn body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let frame = Frame::new().fill(theme::PAGE).inner_margin(Margin { left: 32, right: 32, top: 16, bottom: 8 });
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, add);
@@ -53,12 +53,19 @@ impl App {
                 });
             });
         } else {
-            self.choose(ui);
+            match self.page {
+                super::more::Page::Space => self.choose(ui),
+                super::more::Page::Folder => self.folder(ui),
+                super::more::Page::Health => self.health(ui),
+            }
         }
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
-        let idle = self.elevated && self.work.is_none() && self.runner.as_ref().is_some_and(|r| r.job.is_none());
+        let idle = self.elevated
+            && self.work.is_none()
+            && !self.more.busy()
+            && self.runner.as_ref().is_none_or(|r| r.job.is_none());
         let frame = Frame::new().fill(theme::DEEP).inner_margin(16);
         Panel::left("disks").exact_size(236.0).resizable(false).show_separator_line(false).frame(frame).show(
             ui,
@@ -71,7 +78,7 @@ impl App {
                 }
                 let mut chosen = None;
                 for (i, d) in self.disks.iter().enumerate() {
-                    let selected = i == self.disk;
+                    let selected = i == self.disk && self.page == super::more::Page::Space;
                     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::click());
                     let lit = selected || (idle && response.hovered());
                     ui.painter().rect_filled(rect, 4, if lit { theme::DEEP_LINE } else { theme::DEEP });
@@ -100,8 +107,12 @@ impl App {
                     }
                 }
                 if let Some(i) = chosen {
+                    self.page = super::more::Page::Space;
                     self.choose_disk(i);
                     self.message = None;
+                }
+                if idle {
+                    self.tools_menu(ui);
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.add_space(4.0);
@@ -119,7 +130,7 @@ impl App {
         );
     }
 
-    fn message(&self, ui: &mut Ui) {
+    pub fn message(&self, ui: &mut Ui) {
         if let Some(Message { good, title, text }) = &self.message {
             notice(ui, !good, title, text);
             ui.add_space(8.0);
@@ -177,7 +188,8 @@ impl App {
             (Some(source), Some(to), true) if high >= low => Some(disk.plan(source, to, self.amount_mb * MIB)),
             _ => None,
         };
-        let ready = matches!(plan, Some(Ok(_)));
+        let paging = self.paging(&disk, plan.as_ref().and_then(|p| p.as_ref().ok()));
+        let ready = matches!(plan, Some(Ok(_))) && paging.is_none();
         footer(ui, |ui| {
             if button(ui, ready, true, "Review and start").clicked() {
                 self.confirm = Some(Confirm::default());
@@ -191,6 +203,9 @@ impl App {
             self.message(ui);
             self.headline(ui, &disk, plan.as_ref().and_then(|p| p.as_ref().ok()));
             ui.add_space(4.0);
+            if let Some(letter) = paging {
+                self.page_file(ui, letter);
+            }
             let Some(table) = &disk.table else {
                 return notice(
                     ui,
@@ -232,6 +247,9 @@ impl App {
                 }
                 (None, Ok(_)) => {
                     notice(ui, true, "There is no space to give away here", "Choose another drive to take it from.")
+                }
+                _ if table.entries.iter().filter(|e| disk.why_not_resize(e).is_none()).count() < 2 => {
+                    self.other_disk(ui)
                 }
                 _ => soft(ui, "Choose a drive that needs space and one that has some."),
             }
@@ -360,7 +378,9 @@ impl App {
                     });
                     ui.spacing_mut().slider_width = ui.available_width();
                     ui.add(egui::Slider::new(&mut gb, range).show_value(false));
-                    self.amount_mb = (gb * 1024.0).round() as u64;
+                    if high >= low {
+                        self.amount_mb = (gb * 1024.0).round() as u64;
+                    }
                 });
                 soft(ui, if high >= low { format!("Up to {}", human(high * MIB)) } else { " ".into() });
             });

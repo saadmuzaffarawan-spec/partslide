@@ -26,6 +26,17 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --features record -- -D warnings
       - run: cargo test --locked
+      - name: Move a folder to another disk and back
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          "create vdisk file=$env:RUNNER_TEMP\other.vhdx maximum=3000 type=expandable", 'attach vdisk',
+            'create partition primary', 'format fs=ntfs quick', 'assign letter=T' | Set-Content -Encoding ascii "$env:RUNNER_TEMP\dp.txt"
+          diskpart /s "$env:RUNNER_TEMP\dp.txt"
+          if ($LASTEXITCODE) { throw 'no test disk' }
+          $env:PARTSLIDE_TEST_TO = 'T'
+          cargo test --locked --lib folder -- --ignored --nocapture
+          if ($LASTEXITCODE) { throw 'failed' }
 
   portable-core:
     name: Core tests on Linux

@@ -50,7 +50,7 @@ run. Everything here comes from public documentation and published formats.
 | Shrink NTFS | Windows, `Resize-Partition` | [`FSCTL_SHRINK_VOLUME`](https://learn.microsoft.com/windows/win32/api/winioctl/ni-winioctl-fsctl_shrink_volume) leaves moving the files to the caller. The storage service already does all of it. |
 | Grow NTFS | Windows, `Resize-Partition` | Works while the volume is in use, also for C:. |
 | Change the partition table | Windows, `IOCTL_DISK_SET_DRIVE_LAYOUT_EX` | The kernel writes both copies and keeps its own view in step. |
-| Check a file system | Windows, `chkdsk /scan` | |
+| Check a file system | Windows, `chkdsk /scan` | Works while the drive is in use. It repairs small problems on the way, so it is not read-only. |
 | Move a partition | PartSlide | Windows has no function for it. |
 
 NTFS stores positions relative to the start of its volume. The only field that knows where the
@@ -85,7 +85,7 @@ journal that any program could plant would be a way to make PartSlide write wher
 | Case | Why |
 |---|---|
 | BitLocker | Its metadata has positions of its own, and this has not been tested. |
-| Volumes marked dirty, or that `chkdsk /scan` does not accept | A move would carry the damage along. |
+| Volumes marked dirty, or where a second `chkdsk /scan` still finds errors | A move would carry the damage along. |
 | Anything but NTFS | Windows can only shrink NTFS (and grow ReFS). |
 | MBR disks | Drive letters and boot code depend on the start position there. |
 | Dynamic disks, Storage Spaces, USB and SD | Other layouts, or a cable that can be pulled. |

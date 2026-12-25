@@ -9,6 +9,10 @@ Say your C: is full and D: has 60 GB to spare. Windows can shrink D:, but the fr
 where C: cannot use it. PartSlide shrinks D:, slides it over, and grows C: into the space. If other partitions
 are in between, it moves them as well.
 
+Is the free space on another physical disk? Partitions cannot grow across disks, but a folder can live there: PartSlide
+copies it over, compares every file, and leaves a link in the old place so programs still find it. It also shows what
+your disks report about their health.
+
 > [!WARNING]
 > **This is early software. Back up first.** It has been tested on virtual disks only, not on physical ones, and
 > nobody has audited it. A mistake in a partition tool can cost you everything on the disk.
@@ -62,6 +66,7 @@ partition of the running Windows. [Why](docs/DESIGN.md#what-is-refused).
 | Planner and parsers | Property tests with random layouts and random or damaged input; fuzzing in CI. |
 | The whole program on VHDX disks | Real NTFS volumes with 512-byte and 4K sectors. File hashes, sizes, drive letters and `chkdsk` are compared before and after. |
 | The window | One full job on a virtual disk, the one in the film above. |
+| A folder to another disk and back | One folder with a large, an empty and a read-only file, moved between the system drive and a virtual disk. |
 | Interruptions on VHDX disks | The program is killed several times during a copy and the disk is pulled each time, then the job is resumed. |
 
 The [virtual disk tests](.github/workflows/ci.yml) run on GitHub's Windows Server machines for every change. On Windows 11,

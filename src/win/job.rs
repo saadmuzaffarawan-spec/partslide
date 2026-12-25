@@ -103,9 +103,8 @@ impl Runner {
                 && let Some(entry) = table.get(*id)
             {
                 let name = disk.name_of(*id);
-                let root = disk.volumes.get(id).and_then(|v| v.letter).map(|l| format!("{l}:\\"));
-                let files = root.and_then(|r| std::fs::read_dir(r).ok()).into_iter().flatten().flatten();
-                if files.map(|f| f.file_name()).any(|f| f.eq_ignore_ascii_case("pagefile.sys")) {
+                let letter = disk.volumes.get(id).and_then(|v| v.letter);
+                if letter.is_some_and(|l| tools::page_files().contains(&l)) {
                     return Err(format!(
                         "Windows keeps its page file on {name}, so it cannot be moved. Move the page file to another \
                          drive in the virtual memory settings, restart, and try again"

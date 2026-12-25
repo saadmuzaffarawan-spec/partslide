@@ -42,6 +42,37 @@ fn sample(app: &mut App, ctx: &egui::Context, screen: &str, out: &str) {
         match screen {
             "confirm" => app.confirm = Some(Confirm { backup: true, real: false, typed: "MO".into() }),
             "blocked" => app.choose_disk(1),
+            "paging" => {
+                app.page_files = vec!['D'];
+                let mut other = disk(2, "Other SSD", false);
+                other.volumes.values_mut().filter(|v| v.letter == Some('D')).for_each(|v| v.letter = Some('E'));
+                app.disks.push(other);
+            }
+            "single" => {
+                let volumes = app.disks[0].volumes.values_mut();
+                volumes.filter(|v| v.letter == Some('D')).for_each(|v| v.fs = "exFAT".into());
+                app.choose_disk(0);
+            }
+            "folder" => {
+                app.page = super::more::Page::Folder;
+                let names = [r"C:\Users\sam\Videos", r"C:\Program Files\Some Game", r"C:\Users\sam\Downloads"];
+                app.more.folders = Some(names.iter().zip([31u64, 18, 6]).map(|(n, s)| (n.into(), s * GIB)).collect());
+            }
+            "health" => {
+                app.page = super::more::Page::Health;
+                let h = partslide::win::Health {
+                    number: "0".into(),
+                    name: "Samsung SSD 980".into(),
+                    media: "SSD".into(),
+                    health: "Healthy".into(),
+                    temperature: Some(41),
+                    wear: Some(3),
+                    hours: Some(5120),
+                    read_errors: Some(0),
+                    write_errors: None,
+                };
+                app.more.health = Some(vec![h]);
+            }
             "refused" => {
                 let table = app.disks[0].table.as_mut().unwrap();
                 table.entries.swap(3, 4);

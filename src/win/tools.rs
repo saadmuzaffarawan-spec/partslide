@@ -70,3 +70,86 @@ pub fn check_volume(path: &str, online: bool) -> io::Result<()> {
     }
     Err(io::Error::other(format!("has file system errors that are still there. Run chkdsk {path} /f, then try again")))
 }
+
+fn powershell(script: &str) -> io::Result<String> {
+    let script = format!(
+        "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; try {{ {script} }} \
+         catch {{ [Console]::Out.Write($_.Exception.Message); exit 1 }}"
+    );
+    let (code, text) =
+        run(r"WindowsPowerShell\v1.0\powershell.exe", &["-NoProfile", "-NonInteractive", "-Command", &script])?;
+    if code == 0 { Ok(text) } else { Err(io::Error::other(text.trim().to_owned())) }
+}
+
+const MEMORY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
+
+/// Letters of the drives whose page file is in use right now.
+pub fn page_files() -> Vec<char> {
+    let text = run("reg.exe", &["query", MEMORY, "/v", "ExistingPageFiles"]).map(|r| r.1).unwrap_or_default();
+    text.split(r"\??\").skip(1).filter_map(|t| t.chars().next()).map(|c| c.to_ascii_uppercase()).collect()
+}
+
+/// Moves the page file from one drive to another. Windows does it at the next restart.
+pub fn move_page_file(from: char, to: char) -> io::Result<()> {
+    if !from.is_ascii_uppercase() || !to.is_ascii_uppercase() {
+        return Err(io::Error::other("not a drive letter"));
+    }
+    powershell(&format!(
+        "$k='Registry::{MEMORY}'; $v=@((Get-ItemProperty $k).PagingFiles | \
+         Where-Object {{ $_ -and $_ -notmatch '^[{from}{to}?]:' }}) + '{to}:\\pagefile.sys 0 0'; \
+         Set-ItemProperty $k PagingFiles ([string[]]$v) -Type MultiString"
+    ))
+    .map(drop)
+}
+
+pub fn free_space(letter: char) -> io::Result<u64> {
+    if !letter.is_ascii_alphabetic() {
+        return Err(io::Error::other("not a drive letter"));
+    }
+    let script = format!(
+        "$v=Get-Volume {letter}; if($v.FileSystemType -ne 'NTFS' -or $v.DriveType -ne 'Fixed'){{throw 'this needs a \
+         built-in NTFS drive'}}; [Console]::Out.Write($v.SizeRemaining)"
+    );
+    powershell(&script)?.trim().parse().map_err(|_| io::Error::other("Windows did not report the free space"))
+}
+
+/// Copies a folder with times, permissions and owners.
+pub fn robocopy(from: &std::path::Path, to: &std::path::Path) -> io::Result<()> {
+    let (Some(from), Some(to)) = (from.to_str(), to.to_str()) else {
+        return Err(io::Error::other("this name is not supported"));
+    };
+    let options = "/E /COPY:DATSO /DCOPY:DAT /R:1 /W:1 /J /XJ /NP /NFL /NDL /NJH /NJS";
+    let mut args = vec![from, to];
+    args.extend(options.split(' '));
+    // Below 8 means that everything was copied.
+    match run("robocopy.exe", &args)? {
+        (0..8, _) => Ok(()),
+        (_, text) => Err(io::Error::other(format!("Windows could not copy everything. {}", text.trim()))),
+    }
+}
+
+/// What a disk says about itself. Not every disk reports every value.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct Health {
+    pub number: String,
+    pub name: String,
+    pub media: String,
+    pub health: String,
+    pub temperature: Option<u64>,
+    pub wear: Option<u64>,
+    pub hours: Option<u64>,
+    pub read_errors: Option<u64>,
+    pub write_errors: Option<u64>,
+}
+
+pub fn health() -> io::Result<Vec<Health>> {
+    let text = powershell(
+        "$d=@(Get-PhysicalDisk | Sort-Object DeviceId | ForEach-Object { \
+         $r=$_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; \
+         [pscustomobject]@{number=[string]$_.DeviceId; name=[string]$_.FriendlyName; media=[string]$_.MediaType; \
+         health=[string]$_.HealthStatus; temperature=$r.Temperature; wear=$r.Wear; hours=$r.PowerOnHours; \
+         read_errors=$r.ReadErrorsUncorrected; write_errors=$r.WriteErrorsUncorrected} }); \
+         [Console]::Out.Write((ConvertTo-Json -InputObject $d -Compress))",
+    )?;
+    serde_json::from_str(&text).map_err(io::Error::other)
+}
