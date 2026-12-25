@@ -59,14 +59,14 @@ pub fn set_letter(disk: u32, id: Guid, letter: char) -> io::Result<()> {
     with_partition(disk, id, &script).map(drop)
 }
 
-/// Checks an NTFS volume without changing it. `online` also works while files are open.
+/// Checks an NTFS volume. With `online` it also works while files are open, and Windows repairs small
+/// problems on the way. Then only a second, clean check counts.
 pub fn check_volume(path: &str, online: bool) -> io::Result<()> {
     let args: &[&str] = if online { &[path, "/scan"] } else { &[path] };
-    let (code, text) = run("chkdsk.exe", args)?;
-    if code == 0 {
-        return Ok(());
+    for _ in 0..if online { 2 } else { 1 } {
+        if run("chkdsk.exe", args)?.0 == 0 {
+            return Ok(());
+        }
     }
-    let lines: Vec<_> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let tail = lines[lines.len().saturating_sub(3)..].join(" ");
-    Err(io::Error::other(format!("chkdsk is not satisfied (code {code}): {tail}")))
+    Err(io::Error::other(format!("has file system errors that are still there. Run chkdsk {path} /f, then try again")))
 }

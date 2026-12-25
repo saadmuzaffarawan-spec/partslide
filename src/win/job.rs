@@ -97,23 +97,32 @@ impl Runner {
                 return Err("the drive that holds Program Files cannot be moved".into());
             }
         }
-        let mut checked: Vec<Guid> = Vec::new();
-        for id in plan.steps.iter().map(Step::id) {
-            if !checked.contains(&id) {
-                event(Event::Step(0, &format!("Checking {}", disk.name_of(id))));
-                let path = target(disk, id);
-                tools::check_volume(&path, true).map_err(|e| format!("{}: {e}", disk.name_of(id)))?;
-                checked.push(id);
-            }
-        }
         // Better to hear now than halfway that a drive is in use. The lock is released again at once.
         for step in &plan.steps {
             if let Step::Move { id, .. } = step
                 && let Some(entry) = table.get(*id)
             {
-                let what = format!("{} is in use, close every program that has files open on it", disk.name_of(*id));
+                let name = disk.name_of(*id);
+                let root = disk.volumes.get(id).and_then(|v| v.letter).map(|l| format!("{l}:\\"));
+                let files = root.and_then(|r| std::fs::read_dir(r).ok()).into_iter().flatten().flatten();
+                if files.map(|f| f.file_name()).any(|f| f.eq_ignore_ascii_case("pagefile.sys")) {
+                    return Err(format!(
+                        "Windows keeps its page file on {name}, so it cannot be moved. Move the page file to another \
+                         drive in the virtual memory settings, restart, and try again"
+                    ));
+                }
+                let what = format!("{name} is in use, close every program that has files open on it");
                 context(&what, raw.claim(entry))?;
                 raw.release();
+            }
+        }
+        let mut checked: Vec<Guid> = Vec::new();
+        for id in plan.steps.iter().map(Step::id) {
+            if !checked.contains(&id) {
+                event(Event::Step(0, &format!("Checking {}", disk.name_of(id))));
+                let path = target(disk, id);
+                tools::check_volume(&path, true).map_err(|e| format!("{} {e}", disk.name_of(id)))?;
+                checked.push(id);
             }
         }
         if let Some(Step::Shrink { id, len }) = plan.steps.first() {
